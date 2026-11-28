@@ -1,8 +1,8 @@
 """Regenerate the plots for Lecture 02 (Machine Learning & Deep Learning Foundations).
 
 Every curve here is computed, not drawn: small experiments on synthetic data and scikit-learn's
-digits / breast-cancer datasets, plus the published Chinchilla scaling-law fit. Runs on a laptop
-CPU in about a minute.
+digits / breast-cancer datasets, small CNNs trained on CPU for the self-supervised comparison,
+plus the published Chinchilla scaling-law fit. Runs on a laptop CPU in a few minutes.
 
     python make_figures.py   # writes PNGs into ./figures
 """
@@ -279,6 +279,168 @@ def fig_scaling():
     save(fig, "07_scaling_laws.png", "Pre-training follows predictable scaling laws")
 
 
+# ---------------------------------------------------------------- 8. loss functions
+def fig_losses():
+    m = np.linspace(-2, 3, 500)  # margin y·f(x), with y in {-1, +1}
+    r = np.linspace(-3, 3, 500)  # regression residual y - f(x)
+    fig, axes = plt.subplots(1, 2, figsize=(14, 4.4))
+    for (name, v), c in zip([("0–1 loss (what we want)", (m < 0).astype(float)),
+                             ("hinge (SVM)", np.maximum(0, 1 - m)),
+                             ("logistic / cross-entropy", np.log2(1 + np.exp(-m))),
+                             ("exponential (AdaBoost)", np.exp(-m)),
+                             ("squared (1 − m)²", (1 - m) ** 2)], [INK, BLUE, ORANGE, AQUA, VIOLET]):
+        axes[0].plot(m, v, color=c, lw=2.2 if c == INK else 2, ls="--" if c == INK else "-", label=name)
+    axes[0].set_ylim(0, 4); axes[0].set_xlabel("margin  y·f(x)   (< 0 = misclassified)"); axes[0].set_ylabel("loss")
+    axes[0].set_title("Classification: smooth upper bounds on the 0–1 loss", fontsize=11); axes[0].legend(fontsize=9)
+    huber = np.where(np.abs(r) <= 1, 0.5 * r ** 2, np.abs(r) - 0.5)
+    for (name, v), c in zip([("squared (MSE) — Gaussian noise", r ** 2), ("absolute (MAE) — Laplace noise", np.abs(r)),
+                             ("Huber (δ = 1) — robust to outliers", huber)], [BLUE, ORANGE, AQUA]):
+        axes[1].plot(r, v, color=c, lw=2, label=name)
+    axes[1].set_ylim(0, 5); axes[1].set_xlabel("residual  y − f(x)"); axes[1].set_ylabel("loss")
+    axes[1].set_title("Regression: each loss = a noise assumption (MLE)", fontsize=11); axes[1].legend(fontsize=9)
+    save(fig, "08_losses.png", "Loss functions define what 'good' means")
+
+
+# ---------------------------------------------------------------- 9. classifier zoo
+def fig_classifier_zoo():
+    from sklearn.datasets import make_moons
+    from sklearn.ensemble import GradientBoostingClassifier, RandomForestClassifier
+    from sklearn.neighbors import KNeighborsClassifier
+    from sklearn.neural_network import MLPClassifier
+    from sklearn.svm import SVC
+    from sklearn.tree import DecisionTreeClassifier
+    X, y = make_moons(600, noise=0.3, random_state=0)
+    Xtr, Xte, ytr, yte = train_test_split(X, y, test_size=0.5, random_state=0)
+    models = [("Logistic regression", LogisticRegression(), "disc"),
+              ("SVM, RBF kernel", SVC(C=1, gamma=1, probability=True, random_state=0), "disc"),
+              ("k-NN (k = 15)", KNeighborsClassifier(15), "disc"),
+              ("Decision tree (depth 6)", DecisionTreeClassifier(max_depth=6, random_state=0), "disc"),
+              ("Random forest (200 trees)", RandomForestClassifier(200, max_depth=6, random_state=0), "disc"),
+              ("Gradient boosting", GradientBoostingClassifier(random_state=0), "disc"),
+              ("MLP (2 × 32 ReLU)", MLPClassifier((32, 32), max_iter=3000, random_state=0), "disc"),
+              ("Gaussian Naive Bayes", GaussianNB(), "gen")]
+    xx, yy = np.meshgrid(np.linspace(-2, 3, 250), np.linspace(-1.6, 2.1, 250))
+    G = np.c_[xx.ravel(), yy.ravel()]
+    fig, axes = plt.subplots(2, 4, figsize=(16, 7.2))
+    from matplotlib.colors import LinearSegmentedColormap
+    cmap = LinearSegmentedColormap.from_list("bo", [BLUE, "#f4f4f2", ORANGE])
+    for ax, (name, m, kind) in zip(axes.flat, models):
+        m.fit(Xtr, ytr)
+        ax.contourf(xx, yy, m.predict_proba(G)[:, 1].reshape(xx.shape), levels=20, cmap=cmap, alpha=0.6)
+        ax.scatter(*Xte.T, c=[BLUE if t == 0 else ORANGE for t in yte], s=8, edgecolor="white", linewidth=0.3)
+        tag = "  (generative)" if kind == "gen" else ""
+        ax.set_title(f"{name}{tag}\ntest accuracy {m.score(Xte, yte) * 100:.1f}%", fontsize=10.5)
+        ax.set_xticks([]); ax.set_yticks([]); ax.grid(False)
+    save(fig, "09_classifier_zoo.png", "Discriminative models: same data, different inductive biases → different boundaries")
+
+
+# ---------------------------------------------------------------- 10. self-supervised pretext tasks
+def fig_ssl_pretext():
+    """Pre-train a small CNN on digits with different pretext tasks (no labels), then linear-probe it."""
+    import torch
+    import torch.nn as nn
+    import torch.nn.functional as F
+    torch.manual_seed(0)
+    X, y = load_digits(return_X_y=True)
+    Xtr, Xte, ytr, yte = train_test_split(X / 16, y, test_size=0.5, stratify=y, random_state=0)
+    T = lambda a: torch.tensor(a, dtype=torch.float32).view(-1, 1, 8, 8)
+    Xtr_t, Xte_t = T(Xtr), T(Xte)
+
+    def encoder():
+        return nn.Sequential(nn.Conv2d(1, 32, 3, padding=1), nn.ReLU(), nn.Conv2d(32, 64, 3, padding=1), nn.ReLU(),
+                             nn.MaxPool2d(2), nn.Flatten(), nn.Linear(64 * 16, 64), nn.ReLU())
+
+    def augment(x):  # random shift (±1 px), Gaussian noise, random erasing of a 3x3 block
+        sx, sy = np.random.randint(-1, 2, 2)
+        x = torch.roll(x, (int(sx), int(sy)), (2, 3)) + 0.1 * torch.randn_like(x)
+        i, j = np.random.randint(0, 6, 2); mask = torch.rand(len(x)) < 0.5
+        x[mask, :, i:i + 3, j:j + 3] = 0
+        return x
+
+    def train(enc, head, loss_fn, epochs=60):
+        opt = torch.optim.Adam([*enc.parameters(), *head.parameters()], 2e-3)
+        for _ in range(epochs):
+            for idx in torch.randperm(len(Xtr_t)).split(128):
+                loss = loss_fn(enc, head, Xtr_t[idx], idx); opt.zero_grad(); loss.backward(); opt.step()
+        return enc
+
+    def recon(enc, head, x, idx):  # autoencoder: reconstruct the input
+        return F.mse_loss(head(enc(x)).view_as(x), x)
+
+    def masked(enc, head, x, idx):  # inpainting / masked modeling: reconstruct a hidden 4x4 block
+        i, j = np.random.randint(0, 5, 2); xm = x.clone(); xm[:, :, i:i + 4, j:j + 4] = 0
+        return F.mse_loss(head(enc(xm)).view_as(x)[:, :, i:i + 4, j:j + 4], x[:, :, i:i + 4, j:j + 4])
+
+    def rotation(enc, head, x, idx):  # transformation prediction: which of 0/90/180/270 degrees?
+        k = torch.randint(0, 4, (len(x),))
+        xr = torch.stack([torch.rot90(xi, int(ki), (1, 2)) for xi, ki in zip(x, k)])
+        return F.cross_entropy(head(enc(xr)), k)
+
+    def simclr(enc, head, x, idx, tau=0.2):  # contrastive: two augmented views of the same digit should match
+        z = F.normalize(head(enc(torch.cat([augment(x.clone()), augment(x.clone())]))), dim=1)
+        n = len(x); sim = z @ z.T / tau; sim.fill_diagonal_(-1e9)
+        target = torch.cat([torch.arange(n, 2 * n), torch.arange(0, n)])
+        return F.cross_entropy(sim, target)
+
+    ytr_t = torch.tensor(ytr)
+
+    def supervised(enc, head, x, idx):
+        return F.cross_entropy(head(enc(augment(x.clone()))), ytr_t[idx])
+
+    lin = lambda o: nn.Linear(64, o)
+    proj = lambda: nn.Sequential(nn.Linear(64, 64), nn.ReLU(), nn.Linear(64, 32))
+    variants = {
+        "Random init (no training)": None,
+        "Autoencoder (reconstruction)": (recon, lin(64)),
+        "Masked-block inpainting": (masked, lin(64)),
+        "Rotation prediction": (rotation, lin(4)),
+        "Contrastive (SimCLR-style)": (simclr, proj()),
+        "Supervised (all labels)": (supervised, lin(10)),
+    }
+    feats = {"Raw pixels": (Xtr, Xte)}
+    for name, v in variants.items():
+        enc = encoder()
+        if v is not None:
+            enc = train(enc, v[1], v[0])
+        with torch.no_grad():
+            feats[name] = (enc(Xtr_t).numpy(), enc(Xte_t).numpy())
+        print("  trained", name)
+
+    shots = [5, "all"]
+    rng = np.random.default_rng(0)
+    acc = {name: [] for name in feats}
+    for k in shots:
+        for name, (Ftr, Fte) in feats.items():
+            runs = []
+            for s in range(10 if k != "all" else 1):
+                idx = np.arange(len(ytr)) if k == "all" else np.concatenate(
+                    [rng.choice(np.where(ytr == c)[0], k, replace=False) for c in range(10)])
+                sc = StandardScaler().fit(Ftr[idx])
+                clf = LogisticRegression(max_iter=3000, C=0.5).fit(sc.transform(Ftr[idx]), ytr[idx])
+                runs.append(clf.score(sc.transform(Fte), yte))
+            acc[name].append(np.mean(runs) * 100)
+
+    names = list(feats)
+    colors = [INK2, GRID, AQUA, AQUA, BLUE, VIOLET, ORANGE]
+    fig, axes = plt.subplots(1, 2, figsize=(15, 4.6), sharey=True)
+    for ax, k_i, title in [(axes[0], 0, "5 labels per class for the linear probe"),
+                           (axes[1], 1, f"all {len(ytr)} labels for the linear probe")]:
+        vals = [acc[n][k_i] for n in names]
+        ax.barh(range(len(names)), vals, color=colors, height=0.62)
+        for i, v in enumerate(vals):
+            ax.text(v + 0.8, i, f"{v:.1f}%", va="center", fontsize=9, color=INK2)
+        ax.set_yticks(range(len(names)), names); ax.invert_yaxis(); ax.set_xlim(0, 105)
+        ax.set_xlabel("test accuracy (%) on held-out digits"); ax.set_title(title, fontsize=11)
+        ax.grid(axis="y", visible=False)
+    save(fig, "10_ssl_pretext.png", "Self-supervised pretext tasks on 8×8 digits: pre-train without labels, then linear-probe")
+    return acc
+
+
+FIGURES = {f.__name__[4:]: f for f in [
+    fig_fit_regimes, fig_double_descent, fig_disc_vs_gen, fig_unsupervised, fig_bandit, fig_optimizers,
+    fig_scaling, fig_losses, fig_classifier_zoo, fig_ssl_pretext]}
+
 if __name__ == "__main__":
-    fig_fit_regimes(); fig_double_descent(); fig_disc_vs_gen(); fig_unsupervised()
-    fig_bandit(); fig_optimizers(); fig_scaling()
+    import sys
+    for name in sys.argv[1:] or FIGURES:  # e.g. `python make_figures.py losses ssl_pretext`
+        FIGURES[name]()
