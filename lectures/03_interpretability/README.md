@@ -1,4 +1,4 @@
-# Lecture 02 — Interpretability: What Have Vision Models Learned?
+# Lecture 03 — Interpretability: What Have Vision Models Learned?
 
 **Duration:** 60 minutes · **Format:** lecture + discussion · **Hands-on:** [Take-home — What has a vision model learned?](../../projects/interp_takehome/README.md)
 

@@ -9,7 +9,8 @@ to medical imaging problems such as segmentation and registration.
 | # | Lecture | Hands-on |
 |---|---------|----------|
 | 1 | [Computer Vision Foundations & Advanced Models](lectures/01_foundation_models/README.md) | [Project — Foundation models as data labelers](projects/vlm_autolabel/README.md) (3–4 weeks) |
-| 2 | [Interpretability: What Have Vision Models Learned?](lectures/02_interpretability/README.md) | [Take-home — What has a vision model learned?](projects/interp_takehome/README.md) (6 hours) |
+| 2 | [Machine Learning & Deep Learning Foundations](lectures/02_ml_foundations/README.md) | [Take-home — From scratch to pre-trained](projects/ml_foundations_takehome/README.md) (6 hours) |
+| 3 | [Interpretability: What Have Vision Models Learned?](lectures/03_interpretability/README.md) | [Take-home — What has a vision model learned?](projects/interp_takehome/README.md) (6 hours) |
 
 ## Audience & Prerequisites
 

@@ -3,7 +3,7 @@
 **Level:** senior undergraduate / early graduate · **Time limit:** 6 hours · **Team:** individual
 **Compute:** a laptop (Apple Silicon / CPU) or a free Colab T4. **No model training** except linear probes.
 
-Accompanies [Lecture 02 — Interpretability](../../lectures/02_interpretability/README.md).
+Accompanies [Lecture 03 — Interpretability](../../lectures/03_interpretability/README.md).
 
 ## The research question
 

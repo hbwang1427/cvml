@@ -1,4 +1,4 @@
-"""Generate the example figures for Lecture 02 (Interpretability) by running real models.
+"""Generate the example figures for Lecture 03 (Interpretability) by running real models.
 
 Every panel is an actual model output or a tiny model trained here; nothing is copied from papers.
 Models (all small, laptop-friendly): ResNet-50 and ViT-Tiny ImageNet classifiers, CLIP ViT-B/32,
